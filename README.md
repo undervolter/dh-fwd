@@ -129,7 +129,7 @@ Based on and inspired by:
 
 **Huge thanks to** **[VGoshev](https://github.com/VGoshev)** **for his monumental work!** *(added the dmss profile, fixed critical authentication bugs, reverse-engineered DMSS, and did a ton of testing)*
 
-**Also, thanks to **[saidinesh5](https://github.com/saidinesh5)** for adding CP Plus support.
+**Also, thanks to** **[saidinesh5](https://github.com/saidinesh5)** for adding CP Plus support.
 
 Many thanks to the authors: **thebadinteger** and **khoanguyen-3fc**.
 
