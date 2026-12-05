@@ -3,6 +3,8 @@ package core
 import (
 	"crypto/rand"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 // Application profiles: every stock Dahua client (SmartPSS, DMSS) speaks the
@@ -85,9 +87,9 @@ var smartpssProfile = &appProfile{
 	// Legacy format: UTC stamped with a literal Z. The clock is the
 	// offset-corrected one (serverTimeOffset) — WSSE Created is what a
 	// skewed local clock breaks first (401 + ServerTime round-trip).
-	createdNow: func() string { return nowAdjusted().UTC().Format("2006-01-02T15:04:05Z") },
-	warmupPath: "/probe/p2psrv",
-	warmupAuth: true,
+	createdNow:        func() string { return nowAdjusted().UTC().Format("2006-01-02T15:04:05Z") },
+	warmupPath:        "/probe/p2psrv",
+	warmupAuth:        true,
 	channelRetransmit: true,
 }
 
@@ -126,15 +128,78 @@ var dmssProfile = &appProfile{
 	warmupAuth: false, // stun carries only X-ToUType — no auth, no version headers
 }
 
-// profileByName resolves the --app flag value.
+// OEM clients share a request dialect but each uses its own cloud identity.
+func vendorProfile(base *appProfile, name, host, user, key, client string) *appProfile {
+	p := *base
+	p.name = name
+	p.mainServer = host
+	p.wsseUser = user
+	p.wsseUserKey = key
+	p.toUType = client
+	return &p
+}
+
+var amcrestProfile = vendorProfile(smartpssProfile, "amcrest", "p2p.amcrestview.com",
+	"default\\1ee97e027b2140a19b08606dcede9b9e", "da16f30fd0af413d97921ce0d24e165c", "")
+
+type cloudFamily struct {
+	id       string
+	label    string
+	profiles []*appProfile // preference order within this cloud
+}
+
+var cloudFamilies = []cloudFamily{
+	{"dahua", "Dahua", []*appProfile{smartpssProfile, dmssProfile}},
+	{"amcrest", "Amcrest", []*appProfile{amcrestProfile}},
+	{"cpp", "CP Plus", []*appProfile{
+		vendorProfile(dmssProfile, "kvmsprolite", "instaonserver.com",
+			"DuvCSF0EJcNIELdlJsgjXoXhh7m_kplc", "CD3zmkztC63QH3NomRczYTB9lv7KXEuo", "Client/KVMSProLite_Win"),
+		vendorProfile(dmssProfile, "gcmob", "instaonserver.com",
+			"89d61b61dc9a69fdcc03e4ff3a3be2f5", "993c7d7c95542c684c30ff9a9b831249", "Client/gCMOB_Android"),
+		vendorProfile(dmssProfile, "kvmsprolite-ctc", "instaonserverctc.com",
+			"dS8dT3mS0uF4mX1fO3kA0kR5xB_cpcbc", "fG6uM4eV9vS2dG3jU5aH7lZ7rU9dO9bK", "Client/KVMSProLite_Win"),
+		vendorProfile(dmssProfile, "gcmob-ctc", "instaonserverctc.com",
+			"zH4gW1gQ6eZ1bT1sH9yP6fR2f_cbmbap", "dN2cQ9gV2qU0iR3uG0wM8oI9sK0hT9mQ", "Client/gCMOB_Android"),
+	}},
+}
+
 func profileByName(name string) (*appProfile, error) {
-	switch name {
-	case "smartpss":
-		return smartpssProfile, nil
-	case "dmss":
-		return dmssProfile, nil
+	for _, cloud := range cloudFamilies {
+		for _, p := range cloud.profiles {
+			if p.name == name {
+				return p, nil
+			}
+		}
 	}
-	return nil, fmt.Errorf("unknown app profile %q (want smartpss or dmss)", name)
+	return nil, fmt.Errorf("unknown app profile %q", name)
+}
+
+func cloudScope(id, app string) ([]cloudFamily, error) {
+	var pinned *appProfile
+	if app != "" {
+		var err error
+		pinned, err = profileByName(app)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var result []cloudFamily
+	for _, cloud := range cloudFamilies {
+		if id != "" && !strings.EqualFold(id, cloud.id) {
+			continue
+		}
+		if pinned != nil {
+			if !slices.Contains(cloud.profiles, pinned) {
+				continue
+			}
+			cloud.profiles = []*appProfile{pinned}
+		}
+		result = append(result, cloud)
+	}
+	if len(result) == 0 {
+		return nil, fmt.Errorf("no supported profile for --cloud %q and --app %q (clouds: dahua, amcrest, cpp)", id, app)
+	}
+	return result, nil
 }
 
 // displayName returns a human-readable label for UI output.
@@ -146,13 +211,6 @@ func (p *appProfile) displayName() string {
 		return "DMSS"
 	}
 	return p.name
-}
-
-// profileFallbackOrder returns the automatic profile discovery sequence:
-// smartpss first (easy4ip cloud), then dmss (Dolynk cloud). Used when the
-// operator does not pin a specific --app profile.
-func profileFallbackOrder() []*appProfile {
-	return []*appProfile{smartpssProfile, dmssProfile}
 }
 
 // randomHex returns n crypto-random bytes as 2n lowercase hex chars — the

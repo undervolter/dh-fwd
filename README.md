@@ -50,7 +50,8 @@ go build .
 | `--type` | `-t` | Device auth type: `0` = no auth (default), `1` = with auth |
 | `--username` | `-u` | Username |
 | `--password` | `-P` | Password |
-| `--app <smartpss\|dmss>` | `-` | Profile selection |
+| `--cloud <family>` | `-cl` | Limit discovery to `dahua`, `amcrest`, or `cpp` |
+| `--app <profile>` | | Connect using one application profile |
 | `--relay` | `-r` | Force connection through relay |
 | `--tcp-relay` | `-R` | Force switch to TCP relay |
 | `--smartpss`, `--smart-pss` | `-2` | Forwards 80 and 37777 on free local ports |
@@ -62,9 +63,11 @@ go build .
 
 `--help` / `-h` prints a list of all available commands.
 
-### What are profiles even for?
-Since Dahua uses different servers (easy4ipcloud for smartpss, dolynkcloud for dmss), profile selection was added to the software.
-Use the smartpss profile if you registered your camera through SmartPSS, and dmss if you registered it through DMSS. Otherwise you'll get a 404 from one of the servers.
+### Choosing a cloud
+
+By default, dh-fwd looks up the supplied serial on Dahua, Amcrest, and CP Plus in parallel. It connects automatically when one cloud confirms the device. If several match, enter a cloud name at the prompt. For unattended use, pin the cloud, for example `dh-fwd <serial> -cl amcrest`. The same selection applies to `--info` and `--test`.
+
+To pin a specific client, use `--app` with `smartpss` or `dmss` for Dahua, `amcrest` for Amcrest, or `kvmsprolite`, `gcmob`, `kvmsprolite-ctc`, or `gcmob-ctc` for CP Plus.
 
 ### Port Syntax (`--port`)
 
@@ -125,6 +128,8 @@ Based on and inspired by:
 * [thebadinteger/p2pwn](https://github.com/thebadinteger/p2pwn/tree/main/core/p2p) — groundwork on the networking side
 
 **Huge thanks to** **[VGoshev](https://github.com/VGoshev)** **for his monumental work!** *(added the dmss profile, fixed critical authentication bugs, reverse-engineered DMSS, and did a ton of testing)*
+
+**Also, thanks to **[saidinesh5](https://github.com/saidinesh5)** for adding CP Plus support.
 
 Many thanks to the authors: **thebadinteger** and **khoanguyen-3fc**.
 

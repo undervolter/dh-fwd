@@ -1,3 +1,9 @@
+[05.12.26] dh-fwd 0.2.1
+```md
+ - [~] Parallel cloud discovery for Dahua, Amcrest and CP Plus
+ - [+] Добавлены профили для CP Plus и Amcrest | Add CP Plus / Amcrest client profiles  // contributed by [@saidinesh5 in PR #3](https://github.com/undervolter/dh-fwd/pull/3). Amcrest configuration from [dh-p2p](https://github.com/khoanguyen-3fc/dh-p2p).
+```
+
 [25.10.26] dh-fwd 0.2
 ```md
  - [~] fixed: устранён дедлок очереди ReadPTCP (rcvNxt/rcvOoo), блокировавший приём данных веб-морды в браузере | fixed: eliminated ReadPTCP reassembly deadlock causing browser hang on pending HTTP connections

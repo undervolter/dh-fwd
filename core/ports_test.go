@@ -415,7 +415,7 @@ func TestTrafficStatsCounters(t *testing.T) {
 }
 
 func TestIsNewerVersionZeroVer(t *testing.T) {
-	// Local version 0.1 maps to GitHub release v2.5.0
+	// After the ZeroVer transition, all legacy major tags precede the 0.x series.
 	tests := []struct {
 		latest  string
 		current string
@@ -425,10 +425,13 @@ func TestIsNewerVersionZeroVer(t *testing.T) {
 		{"v2.4", "0.1", false},
 		{"v2.5", "0.1", false},
 		{"v2.5.0", "0.1", false},
-		{"v2.5.1", "0.1", true},
-		{"v2.6.0", "0.1", true},
+		{"v2.5.1", "0.1", false},
+		{"v2.6.0", "0.1", false},
 		{"0.1", "0.1", false},
 		{"0.2", "0.1", true},
+		{"v0.2.1", "0.2", true},
+		{"v0.2.1", "0.2.1", false},
+		{"v2.6.0", "0.2.1", false},
 	}
 
 	for _, tt := range tests {

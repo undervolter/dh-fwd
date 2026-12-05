@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-var Version = "0.2"
+var Version = "0.2.1"
 
 const (
 	githubRepo    = "undervolter/dh-fwd"

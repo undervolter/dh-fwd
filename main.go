@@ -4,7 +4,7 @@ import (
 	"dh-fwd/core"
 )
 
-var Version = "0.2"
+var Version = "0.2.1"
 
 func main() {
 	if Version != "" {

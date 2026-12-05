@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"math/rand"
 	"net"
 	"os"
@@ -190,7 +191,7 @@ func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 func Execute() {
-	var debug, logRetries, infoMode, tcpRelayMode, raceMode bool
+	var debug, logRetries, infoMode, tcpRelayMode bool
 	var smartpssPreset, portTestMode bool
 	var testMTUMode bool
 	var poolSize int
@@ -199,7 +200,7 @@ func Execute() {
 	var threads int
 	var portSpec string
 	var hbTimeout time.Duration
-	var appName string
+	var appName, cloudName string
 
 	flag.BoolVar(&debug, "debug", false, "debug protocol output")
 	flag.BoolVar(&debug, "d", false, "debug protocol output")
@@ -237,11 +238,13 @@ func Execute() {
 	flag.BoolVar(&ForceAppRelay, "ar", false, "force app relay dialect")
 	flag.BoolVar(&ForceRelay, "relay", false, "force UDP relay data path (skips direct STUN punch)")
 	flag.BoolVar(&ForceRelay, "r", false, "force UDP relay data path")
-	flag.StringVar(&appName, "app", "smartpss", "application profile: smartpss (default) or dmss — picks the cloud host, app credentials and request dialect (dmss for devices bound via the DMSS app)")
+	flag.StringVar(&appName, "app", "", "pin an application profile")
+	flag.StringVar(&cloudName, "cloud", "", "limit discovery to dahua, amcrest or cpp")
+	flag.StringVar(&cloudName, "cl", "", "alias for --cloud")
 	var autoYes bool
 	flag.BoolVar(&autoYes, "y", false, "skip confirmation prompts")
 	flag.BoolVar(&autoYes, "yes", false, "skip confirmation prompts")
-	flag.BoolVar(&raceMode, "race", false, "parallel race application profiles (smartpss vs dmss) and direct STUN vs relay")
+	flag.Bool("race", false, "compatibility flag: cloud discovery runs in parallel by default")
 	flag.BoolVar(&AutoReconnect, "reconnect", false, "persistently reconnect on network drops or connection loss")
 	flag.BoolVar(&AutoReconnect, "rc", false, "persistently reconnect on network drops")
 	flag.Usage = usage
@@ -270,26 +273,19 @@ func Execute() {
 
 	HEARTBEAT_TIMEOUT = hbTimeout
 
-	// Detect whether --app was explicitly set by the operator.
-	appExplicit := false
 	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "app" {
-			appExplicit = true
+		switch f.Name {
+		case "app", "cloud", "cl":
+			if f.Value.String() == "" {
+				fmt.Fprintf(os.Stderr, "empty value for -%s\n", f.Name)
+				os.Exit(2)
+			}
 		}
 	})
-
-	// Build the profile list: explicit --app -> single profile, no fallback;
-	// default -> try smartpss then dmss (auto-detect).
-	var profiles []*appProfile
-	if appExplicit {
-		p, err := profileByName(appName)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "%v\n", err)
-			os.Exit(1)
-		}
-		profiles = []*appProfile{p}
-	} else {
-		profiles = profileFallbackOrder()
+	clouds, err := cloudScope(cloudName, appName)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
 	}
 
 	if testMTUMode {
@@ -303,32 +299,47 @@ func Execute() {
 	}
 	serial := positional[0]
 
+	var specs []PortSpec
+	if !infoMode {
+		if dtype > 0 && (username == "" || password == "") {
+			fmt.Fprintln(os.Stderr, "username and password required for type > 0")
+			os.Exit(1)
+		}
+		specs, err = parsePortSpec(portSpec)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "port spec: %v\n", err)
+			os.Exit(1)
+		}
+		if smartpssPreset {
+			specs = []PortSpec{{Local: 0, Remote: 80}, {Local: 0, Remote: 37777}}
+		}
+	}
+	if !infoMode && !portTestMode && !checkUpdate() {
+		return
+	}
+
+	var profiles []*appProfile
+	if appName != "" {
+		profiles = clouds[0].profiles
+	} else {
+		var input io.Reader
+		if stat, err := os.Stdin.Stat(); err == nil && stat.Mode()&os.ModeCharDevice != 0 {
+			input = os.Stdin
+		}
+		profiles, err = discoverCloud(serial, clouds, discoveryTimeout, input, os.Stderr)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
 	if infoMode {
 		os.Exit(queryDeviceInfo(serial, profiles[0], debug))
 	}
-
-	if dtype > 0 && (username == "" || password == "") {
-		fmt.Fprintln(os.Stderr, "username and password required for type > 0")
-		os.Exit(1)
-	}
-
-	specs, err := parsePortSpec(portSpec)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "port spec: %v\n", err)
-		os.Exit(1)
-	}
-	if smartpssPreset {
-		specs = []PortSpec{{Local: 0, Remote: 80}, {Local: 0, Remote: 37777}}
+	if portTestMode {
+		os.Exit(runPortTest(serial, profiles[0], specs, debug))
 	}
 	if threads < 1 {
 		threads = 1
-	}
-
-	// --test: resolve the camera's real ports through the SAME code path a
-	// tunnel uses (probe + applyDevicePorts), print the resolved ports and
-	// the forward plan, exit. No listeners, no PTCP session.
-	if portTestMode {
-		os.Exit(runPortTest(serial, profiles[0], specs, debug))
 	}
 
 	multi := len(specs) > 1
@@ -342,21 +353,14 @@ func Execute() {
 		}
 	})
 
-	if !checkUpdate() {
-		return
-	}
-
-
-
 	if tcpRelayMode {
 		fmt.Println("\033[31m[!]\033[0m Dahua may not accept TCP connections!")
 	}
 
-
 	if multi {
-		runMulti(serial, profiles, specs, threads, dtype, username, password, randsalt, debug, logRetries, tcpRelayMode, poolSize, poolExplicit, raceMode)
+		runMulti(serial, profiles, specs, threads, dtype, username, password, randsalt, debug, logRetries, tcpRelayMode, poolSize, poolExplicit)
 	} else {
-		runSingle(serial, profiles, specs[0], dtype, username, password, randsalt, debug, logRetries, tcpRelayMode, poolSize, poolExplicit, raceMode)
+		runSingle(serial, profiles, specs[0], dtype, username, password, randsalt, debug, logRetries, tcpRelayMode, poolSize, poolExplicit)
 	}
 }
 
@@ -380,8 +384,7 @@ General:
   --app-relay, -ar                force app relay dialect (2024+ devices:
                                   fresh BIND per realm, realm pooling off)
   --relay, -r                     force the UDP-relay data path (skip STUN punch)
-  --race                          race application profiles (smartpss vs dmss)
-                                  in parallel for fastest connection
+  --race                          compatibility flag (parallel discovery is the default)
   --tcp-relay, -R                 force the TCP-relay data path (TOU over TCP)
   --mtu <bytes>                   network MTU override (default: auto-detect
                                   from active interface, max 1280)
@@ -392,10 +395,9 @@ General:
                                   an explicit value wins over the
                                   automatic pool disable on 2024+
                                   devices / dmss profile)
-  --app <smartpss|dmss>           application profile (default smartpss):
-                                  cloud host + app credentials + request
-                                  dialect — dmss for devices bound through
-                                  the DMSS app (Dolynk cloud)
+  --cloud, -cl <dahua|amcrest|cpp> limit SN discovery to one cloud family
+  --app <profile>                 pin smartpss, dmss, amcrest, kvmsprolite,
+                                  gcmob, kvmsprolite-ctc or gcmob-ctc
 
 Device auth:
   --creds, -c <user:pass> credentials in format username:password (sets --type 1)
@@ -629,93 +631,9 @@ func makePortSpecs(locals, remotes []int) ([]PortSpec, error) {
 	return specs, nil
 }
 
-func runSingleRace(serial string, profiles []*appProfile, spec PortSpec, dtype int, username, password, randsalt string, debug, logRetries bool, tcpRelay bool, poolSize int, poolExplicit bool) {
-	target := fmt.Sprintf("%s:%d", serial, spec.Remote)
-	profNames := make([]string, len(profiles))
-	for i, p := range profiles {
-		profNames[i] = p.displayName()
-	}
-	fmt.Printf("[*] Parallel Racing %d profiles: [%s]\n", len(profiles), strings.Join(profNames, ", "))
-
-	type raceResult struct {
-		prof   *appProfile
-		tunnel *Tunnel
-		err    error
-	}
-
-	resultCh := make(chan raceResult, len(profiles))
-	tunnels := make([]*Tunnel, len(profiles))
-
-	cp := NewConnectProgress(os.Stdout, target)
-
-	for i, prof := range profiles {
-		g := specGroup{idxs: []int{0}, specs: []PortSpec{spec}}
-		t := newTunnel(serial, prof, dtype, username, password, randsalt, debug, logRetries, tcpRelay, poolSize, poolExplicit, g, nil)
-		t.progress = cp
-		tunnels[i] = t
-
-		go func(p *appProfile, tun *Tunnel) {
-			err := tun.handshake()
-			resultCh <- raceResult{prof: p, tunnel: tun, err: err}
-		}(prof, t)
-	}
-
-	var winner *Tunnel
-	var winnerProf *appProfile
-	var first404 bool
-	failedCount := 0
-
-	for failedCount < len(profiles) {
-		res := <-resultCh
-		if res.err == nil {
-			winner = res.tunnel
-			winnerProf = res.prof
-			break
-		}
-		if errors.Is(res.err, errDeviceNotFound) {
-			first404 = true
-		}
-		failedCount++
-		writeLog("Profile %s race attempt failed: %v", res.prof.displayName(), res.err)
-	}
-
-	// Close all losing tunnels immediately
-	for _, tun := range tunnels {
-		if tun != winner {
-			tun.close()
-		}
-	}
-
-	if winner == nil {
-		cp.Fail("failed")
-		if first404 {
-			deviceNotFound(serial)
-		} else {
-			fmt.Fprintf(os.Stderr, "All profiles failed during parallel race\n")
-		}
-		os.Exit(1)
-	}
-
-	writeLog("Profile %s WON the race! Serving port :%d -> :%d", winnerProf.displayName(), spec.Local, spec.Remote)
-	if err := winner.serve(); err != nil {
-		writeLog("winner tunnel serve finished (%v) — starting reconnect loop", err)
-		winner.reset()
-		runWithRetries(winner, cp, func(err error) {
-			fmt.Fprintf(os.Stderr, "Tunnel failed: %v\n", err)
-			os.Exit(1)
-		})
-		return
-	}
-}
-
-func runSingle(serial string, profiles []*appProfile, spec PortSpec, dtype int, username, password, randsalt string, debug, logRetries bool, tcpRelay bool, poolSize int, poolExplicit bool, raceMode bool) {
+func runSingle(serial string, profiles []*appProfile, spec PortSpec, dtype int, username, password, randsalt string, debug, logRetries bool, tcpRelay bool, poolSize int, poolExplicit bool) {
 	target := fmt.Sprintf("%s:%d", serial, spec.Remote)
 	showHeader := len(profiles) > 1
-
-	if raceMode && len(profiles) > 1 {
-		runSingleRace(serial, profiles, spec, dtype, username, password, randsalt, debug, logRetries, tcpRelay, poolSize, poolExplicit)
-		return
-	}
 
 	for pi, prof := range profiles {
 		if showHeader && pi == 0 {
@@ -866,48 +784,26 @@ func distribute(specs []PortSpec, threads int) []specGroup {
 	return groups
 }
 
-func runMulti(serial string, profiles []*appProfile, specs []PortSpec, threads int, dtype int, username, password, randsalt string, debug, logRetries bool, tcpRelay bool, poolSize int, poolExplicit bool, raceMode bool) {
+func runMulti(serial string, profiles []*appProfile, specs []PortSpec, threads int, dtype int, username, password, randsalt string, debug, logRetries bool, tcpRelay bool, poolSize int, poolExplicit bool) {
 	showHeader := len(profiles) > 1
 
 	var prof *appProfile
 	salt := randsalt
-	if raceMode && len(profiles) > 1 {
-		fmt.Printf("[*] Parallel Racing %d profiles verification...\n", len(profiles))
-		type vResult struct {
-			prof *appProfile
-			salt string
-			ok   bool
-		}
-		vch := make(chan vResult, len(profiles))
-		for _, p := range profiles {
-			go func(pr *appProfile) {
-				ok, s := verifyDevice(serial, pr, dtype, username, password, randsalt, specs, debug)
-				vch <- vResult{prof: pr, salt: s, ok: ok}
-			}(p)
-		}
-		for i := 0; i < len(profiles); i++ {
-			res := <-vch
-			if res.ok && prof == nil {
-				prof = res.prof
-				salt = res.salt
+	for pi, p := range profiles {
+		if showHeader {
+			if pi > 0 {
+				fmt.Print("\033[A\r\033[2K")
 			}
+			fmt.Printf("[%d/%d] Trying %s profile\n", pi+1, len(profiles), p.displayName())
 		}
-	} else {
-		for pi, p := range profiles {
-			if showHeader {
-				if pi > 0 {
-					fmt.Print("\033[A\r\033[2K")
-				}
-				fmt.Printf("[%d/%d] Trying %s profile\n", pi+1, len(profiles), p.displayName())
-			}
 		ok, s := verifyDevice(serial, p, dtype, username, password, randsalt, specs, debug)
 		if ok {
 			prof = p
 			salt = s
 			break
 		}
-		}
 	}
+
 	if prof == nil {
 		deviceNotFound(serial)
 		os.Exit(1)
