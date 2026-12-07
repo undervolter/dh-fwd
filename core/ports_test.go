@@ -441,3 +441,23 @@ func TestIsNewerVersionZeroVer(t *testing.T) {
 		}
 	}
 }
+
+func TestRTSPKeepaliveDueBeforeCameraRealmTimeout(t *testing.T) {
+	started := time.Unix(1_700_000_000, 0)
+	client := &Client{
+		lastKeepalive: started,
+		remotePort:    554,
+	}
+
+	if rtspKeepaliveDue(client, started.Add(9*time.Second)) {
+		t.Fatal("keepalive became due before the configured interval")
+	}
+	if !rtspKeepaliveDue(client, started.Add(10*time.Second)) {
+		t.Fatal("RTSP keepalive must be due within 10 seconds, before the device closes the realm")
+	}
+
+	client.remotePort = 37777
+	if rtspKeepaliveDue(client, started.Add(time.Minute)) {
+		t.Fatal("non-RTSP realms must not receive RTSP OPTIONS keepalives")
+	}
+}
