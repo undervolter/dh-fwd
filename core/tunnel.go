@@ -157,6 +157,12 @@ const (
 	coalesceMax   = 16 * 1024
 )
 
+const rtspKeepaliveInterval = 10 * time.Second
+
+func rtspKeepaliveDue(c *Client, now time.Time) bool {
+	return c.remotePort == 554 && now.Sub(c.lastKeepalive) >= rtspKeepaliveInterval
+}
+
 // writeData buffers a downstream fragment, updates the liveness counter
 // and flushes to the client socket either when the batch fills or after
 // coalesceDelay elapses.
@@ -2014,7 +2020,7 @@ func (t *Tunnel) touHeartbeatLoop(done chan struct{}) {
 			now := time.Now()
 			t.clientsMu.Lock()
 			for rid, c := range t.clients {
-				if now.Sub(c.lastKeepalive) > 25*time.Second && c.remotePort == 554 {
+				if rtspKeepaliveDue(c, now) {
 					ka := fmt.Sprintf("OPTIONS * RTSP/1.0\r\nCSeq: %d\r\n\r\n", c.cseq)
 					t.writeRealmData(rid, []byte(ka))
 					c.cseq++
@@ -2053,7 +2059,7 @@ func (t *Tunnel) heartbeatLoop(done chan struct{}) {
 				// Inject keepalive bytes only into RTSP realms: OPTIONS
 				// would be protocol garbage inside DVRIP (37777) or HTTP
 				// (80) streams. PTCP heartbeats keep the tunnel itself up.
-				if now.Sub(c.lastKeepalive) > 25*time.Second && c.remotePort == 554 {
+				if rtspKeepaliveDue(c, now) {
 					ka := fmt.Sprintf("OPTIONS * RTSP/1.0\r\nCSeq: %d\r\n\r\n", c.cseq)
 					t.writeRealmData(rid, []byte(ka))
 					c.cseq++
