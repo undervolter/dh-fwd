@@ -127,11 +127,12 @@ Based on and inspired by:
 * khoanguyen-3fc/dh-p2p — base implementation of the Dahua P2P protocol
 * [thebadinteger/p2pwn](https://github.com/thebadinteger/p2pwn/tree/main/core/p2p) — groundwork on the networking side
 
-**Huge thanks to** **[VGoshev](https://github.com/VGoshev)** **for his monumental work!** *(added the dmss profile, fixed critical authentication bugs, reverse-engineered DMSS, and did a ton of testing)*
+## Acknowledgments
+**Huge thanks to**:
+ - **[VGoshev](https://github.com/VGoshev)** **for his monumental work!** *(added the dmss profile, fixed critical authentication bugs, reverse-engineered DMSS, and did a ton of testing)*
+ - **[saidinesh5](https://github.com/saidinesh5)** for adding CP Plus support.
+ - [arpitjindal97](https://github.com/arpitjindal97) for RTSP workaround. [Commit](https://github.com/undervolter/dh-fwd/commit/c9e145f70c68df8cfd8d2be84fcad2da8dec2565)
 
-**Also, thanks to** **[saidinesh5](https://github.com/saidinesh5)** for adding CP Plus support.
-
-Many thanks to the authors: **thebadinteger** and **khoanguyen-3fc**.
 
 ### ⚠️ Disclaimer
 
