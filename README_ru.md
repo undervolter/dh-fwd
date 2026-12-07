@@ -123,11 +123,11 @@ Connecting to serial:80 [=======================>] 100 % | Listening on :1337
 * [khoanguyen-3fc/dh-p2p](https://github.com/khoanguyen-3fc/dh-p2p) — базовая реализация протокола Dahua P2P
 * [thebadinteger/p2pwn](https://github.com/thebadinteger/p2pwn/tree/main/core/p2p) — наработки по сетевой части
 
-**Огромнейшее спасибо** **[VGoshev](https://github.com/VGoshev)** **за его титаническую работу!** *(добавил профиль dmss, фиксанул критические баги с аутентификацией, ревёрснул DMSS, и сделал кучу тестов)*
+## Большие благодарности: 
+ - **[VGoshev](https://github.com/VGoshev)** **за его титаническую работу!** *(добавил профиль dmss, фиксанул критические баги с аутентификацией, ревёрснул DMSS, и сделал кучу тестов)*
+ - **[saidinesh5](https://github.com/saidinesh5)** за добавление профиля CP Plus.
+ - [arpitjindal97](https://github.com/arpitjindal97) за фикс бага с RTSP. [Коммит](https://github.com/undervolter/dh-fwd/commit/c9e145f70c68df8cfd8d2be84fcad2da8dec2565)
 
-**Также стоит поблагодарить** **[saidinesh5](https://github.com/saidinesh5)** за добавление профиля CP Plus.
-
-Большое спасибо авторам: **thebadinteger** и **khoanguyen-3fc**.
 
 ### ⚠️ Дисклеймер
 
