@@ -1,0 +1,19 @@
+services:
+  dh-fwd:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dh-fwd
+    restart: unless-stopped
+    ports:
+      - "8555:554"
+    command:
+      - --yes
+      - --debug
+      - --threads
+      - "1"
+      - --pool
+      - "0"
+      - --creds
+      - "admin:password"
+      - "BD1XXXXXXXXX"

@@ -111,6 +111,7 @@ func ResetBytesStats() {
 	atomic.StoreUint64(&GlobalBytesUp, 0)
 	atomic.StoreUint64(&GlobalBytesDown, 0)
 }
+
 const (
 	ptcpTypePause     = 0x17
 	ptcpTypePauseAck  = 0x18
@@ -224,7 +225,7 @@ type specGroup struct {
 // Tunnel owns one connection cycle to a device: cloud handshake, NAT punch,
 // PTCP session, and the local TCP listeners multiplexed over it.
 type Tunnel struct {
-	httpSem      chan struct{}
+	httpSem                              chan struct{}
 	serial, username, password, randsalt string
 	chanKey                              []byte // Type-1 channel key, for the post-establishment local-channel step
 	dtype                                int
@@ -383,24 +384,24 @@ func newTunnel(serial string, prof *appProfile, dtype int, username, password, r
 		mtuVal = mtu[0]
 	}
 	t := &Tunnel{
-		serial:       serial,
-		dtype:        dtype,
-		profile:      prof,
-		username:     username,
-		password:     password,
-		randsalt:     randsalt,
-		debug:        debug,
-		logRetries:   logRetries,
+		serial:         serial,
+		dtype:          dtype,
+		profile:        prof,
+		username:       username,
+		password:       password,
+		randsalt:       randsalt,
+		debug:          debug,
+		logRetries:     logRetries,
 		useTCP:         forceTCP,
 		poolTarget:     poolSize,
 		poolConfigured: poolSize,
 		poolExplicit:   poolExplicit,
-		specs:        g.specs,
-		specIdx:      g.idxs,
-		reg:          reg,
-		cseqCounter:  CSEQ_BASE,
-		userMTU:      mtuVal,
-		segmentMax:   dataSegmentMax,
+		specs:          g.specs,
+		specIdx:        g.idxs,
+		reg:            reg,
+		cseqCounter:    CSEQ_BASE,
+		userMTU:        mtuVal,
+		segmentMax:     dataSegmentMax,
 	}
 	if mtuVal > 0 {
 		t.segmentMax = resolveSegmentMax("", mtuVal, false, nil)
@@ -495,6 +496,7 @@ func (t *Tunnel) close() {
 // tryLinkSwitch migrates a live relay session onto the punched direct
 // channel the way P2PDll's CP2PLinkThroughClient::procLinkSwitch
 // (sub_18001EF00) does:
+//
 //	PAUSE (0x17) → PauseAck (0x18, value@[12:16]) within 2 s
 //	→ SYNC on direct channel, primary flips
 //	→ RESUME (0x19) carrying echoed value → ResumeAck (0x1A) within 2 s
@@ -835,7 +837,6 @@ func (t *Tunnel) handshake() error {
 	return nil
 }
 
-
 // establish runs the full 4-phase connection: cloud discovery, relay agent
 // allocation, Server Nat Info, inverted STUN punch and PTCP negotiation.
 // On STUN success t.primary = deviceRemote (direct), otherwise mainRemote
@@ -1035,7 +1036,6 @@ func (t *Tunnel) establish() error {
 		}
 		return fmt.Errorf("device response: code=%d %s", res.Code, res.Status)
 	}
-
 
 	deviceLaddr := res.Body["body/LocalAddr"]
 	devicePub := res.Body["body/PubAddr"]
@@ -1397,7 +1397,6 @@ doneWaiting:
 	return fmt.Errorf("STUN punch failed and relay unavailable (%v)", relayErr)
 }
 
-
 // attachTCPRelay dials the relay agent over TCP and installs the TOU
 // channel as the active data path (docs/REVERSE.md §14-16).
 func (t *Tunnel) attachTCPRelay(agentHost string, agentPort int, token string) error {
@@ -1754,8 +1753,6 @@ func (t *Tunnel) sendLocalChannel(step localChannelStep) {
 	t.logf("%s profile: local-channel: %d %s", t.profile.name, res.Code, res.Status)
 }
 
-
-
 // serve opens the local listeners and pumps traffic until the tunnel dies.
 // IsDirect reports whether the active data path is direct UDP (STUN punch), rather than relay.
 func (t *Tunnel) IsDirect() bool {
@@ -1793,7 +1790,7 @@ func (t *Tunnel) serve() error {
 		var ln net.Listener
 		var err error
 		for try := 0; try < 5; try++ {
-			ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", spec.Local))
+			ln, err = net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", spec.Local))
 			if err == nil {
 				break
 			}
